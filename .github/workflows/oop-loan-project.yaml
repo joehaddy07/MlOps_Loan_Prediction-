@@ -1,0 +1,444 @@
+# ==========================================================
+#Job 1 — Build and Train
+#=========================
+#1. Checkout source code
+#2. Set up Python 3.12
+#3. Install dependencies
+#4. Run pytest
+#5. Train the loan prediction model
+#6. Log experiment and register model with MLflow
+#7. Login to Docker Hub
+#8. Build Docker image using Git SHA
+#9. Scan image with Trivy
+#10. Push image to Docker Hub
+
+#========================
+#Job 2 — Deploy
+#========================
+#1. Checkout repository
+#2. Verify Docker and Kind
+#3. Verify joe-cluster
+#4. Configure kubectl
+#5. Pull the exact Docker image
+#6. Load image into Kind
+#7. Verify image inside Kind
+#8. Run Helm lint
+#9. Deploy using Helm
+#10. Verify the deployed image
+#11. Wait for rollout
+#12. Verify pods, services, and deployments
+#
+#
+#MLOps Loan CI/CD Pipeline
+#
+# Pipeline Flow
+#
+# Developer Push
+#       │
+#       ▼
+# Checkout Source Code
+#       │
+#       ▼
+# Install Python
+#       │
+#       ▼
+# Install Dependencies
+#       │
+#       ▼
+# Run Unit Tests
+#       │
+#       ▼
+# Train Machine Learning Model
+#       │
+#       ▼
+# Log Experiment + Register Model with MLflow
+#       │
+#       ▼
+# Login to Docker Hub
+#       │
+#       ▼
+# Build Docker Image with Git SHA
+#       │
+#       ▼
+# Scan Image with Trivy
+#       │
+#       ▼
+# Push Docker Image to Docker Hub
+#       │
+#       ▼
+# Verify joe-cluster
+#       │
+#       ▼
+# Configure kubectl
+#       │
+#       ▼
+# Load Exact Image into Kind
+#       │
+#       ▼
+# Deploy with Helm
+#       │
+#       ▼
+# Verify Deployed Image
+#       │
+#       ▼
+# Wait for Rolling Deployment
+#       │
+#       ├── SUCCESS → Verify Kubernetes
+#       │
+#       └── FAILURE → Collect Kubernetes Diagnostics
+# ==========================================================
+
+name: Oop Loan CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  PYTHON_VERSION: "3.12"
+  IMAGE_NAME: oop-loan-streamlit-app
+  IMAGE_TAG: ${{ github.sha }}
+  # Matches app.name in ./helm/loan/values.yaml
+  HELM_RELEASE: oop-loan-app
+  HELM_CHART: ./helm/loan
+  KIND_CLUSTER: joe-cluster
+
+jobs:
+  # ========================================================
+  # JOB 1: Test, Train, Track (MLflow), Scan & Push Image
+  # ========================================================
+  build-train:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip wheel
+          if [ -f requirements-dev.txt ]; then
+            pip install --only-binary pandas,numpy,scikit-learn,scipy \
+              --extra-index-url https://download.pytorch.org/whl/cpu \
+              -r requirements-dev.txt
+          fi
+          if [ -f requirements.txt ]; then
+            pip install --only-binary pandas,numpy,scikit-learn,scipy \
+              --extra-index-url https://download.pytorch.org/whl/cpu \
+              -r requirements.txt
+          fi
+
+      - name: Run Unit and Integration Tests
+        run: |
+          pytest -v
+
+      - name: Train Loan Model and Log to MLflow
+        env:
+          MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI || 'http://localhost:5000' }}
+        run: |
+          python -m src.main
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build Docker Image with Git SHA
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+          IMAGE="${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
+          echo "Building image: $IMAGE"
+          docker build -t "$IMAGE" -f app/Dockerfile .
+
+      - name: Scan Image with Trivy
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+          IMAGE="${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
+          trivy image --severity HIGH,CRITICAL --exit-code 0 "$IMAGE"
+
+      - name: Push Docker Image to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+          IMAGE="${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
+          echo "Pushing image: $IMAGE"
+          docker push "$IMAGE"
+
+  # ========================================================
+  # JOB 2: Kind + Helm Deployment
+  # ========================================================
+  deploy:
+    needs: build-train
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Verify Docker
+        run: |
+          echo "======================================"
+          echo "Docker Version"
+          echo "======================================"
+          docker version
+
+      - name: Verify Kind
+        run: |
+          echo "======================================"
+          echo "Kind Version"
+          echo "======================================"
+          kind version
+          echo ""
+          echo "Available Kind Clusters:"
+          kind get clusters
+
+      - name: Verify joe-cluster
+        run: |
+          echo "======================================"
+          echo "Checking Kind Cluster"
+          echo "======================================"
+          kind get clusters | grep -x "${{ env.KIND_CLUSTER }}"
+          echo "${{ env.KIND_CLUSTER }} exists."
+
+      - name: Configure kubectl for joe-cluster
+        run: |
+          echo "======================================"
+          echo "Configuring kubectl"
+          echo "======================================"
+          kind export kubeconfig --name "${{ env.KIND_CLUSTER }}"
+          kubectl config use-context "kind-${{ env.KIND_CLUSTER }}"
+
+      - name: Verify Kubernetes Cluster
+        run: |
+          echo "======================================"
+          echo "Kubernetes Cluster"
+          echo "======================================"
+          kubectl config current-context
+          echo ""
+          kubectl get nodes -o wide
+          echo ""
+          kubectl cluster-info
+
+      - name: Pull and Load Exact Image into joe-cluster
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          echo "======================================"
+          echo "Pulling and Loading Exact Image into Kind"
+          echo "======================================"
+          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+          IMAGE="${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
+
+          docker pull "$IMAGE"
+          kind load docker-image --name "${{ env.KIND_CLUSTER }}" "$IMAGE"
+
+      - name: Verify Image in Kind
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          echo "======================================"
+          echo "Verifying Image Inside Kind"
+          echo "======================================"
+          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+          IMAGE="${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
+
+          docker exec "${{ env.KIND_CLUSTER }}-control-plane" \
+            crictl images | grep "${{ env.IMAGE_NAME }}" || true
+
+          echo ""
+          echo "Expected image: $IMAGE"
+
+      - name: Verify Helm
+        run: |
+          echo "======================================"
+          echo "Helm Version"
+          echo "======================================"
+          helm version
+
+      - name: Helm Lint
+        run: |
+          echo "======================================"
+          echo "Helm Lint"
+          echo "======================================"
+          helm lint "${{ env.HELM_CHART }}"
+
+      - name: Deploy Application with Helm
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          echo "======================================"
+          echo "Deploying Application"
+          echo "======================================"
+          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+          REPO_PATH="${CLEAN_USER}/${{ env.IMAGE_NAME }}"
+
+          helm upgrade --install \
+            "${{ env.HELM_RELEASE }}" \
+            "${{ env.HELM_CHART }}" \
+            --set image.repository="$REPO_PATH" \
+            --set image.tag="${{ env.IMAGE_TAG }}" \
+            --set image.pullPolicy=IfNotPresent \
+            --set replicaCount=3 \
+            --wait=false
+
+      - name: Verify Deployed Image
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          echo "======================================"
+          echo "Verifying Kubernetes Image"
+          echo "======================================"
+          DEPLOYED_IMAGE=$(kubectl get deployment "${{ env.HELM_RELEASE }}" \
+            -o jsonpath='{.spec.template.spec.containers[0].image}')
+
+          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+          EXPECTED_IMAGE="${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
+
+          echo "Expected: $EXPECTED_IMAGE"
+          echo "Deployed: $DEPLOYED_IMAGE"
+
+          if [ "$DEPLOYED_IMAGE" != "$EXPECTED_IMAGE" ]; then
+            echo "ERROR: Kubernetes is running the wrong image."
+            exit 1
+          fi
+
+          echo "Correct image is deployed."
+
+      - name: Show Rollout Status
+        run: |
+          echo "======================================"
+          echo "Current Rollout Status"
+          echo "======================================"
+          kubectl rollout status deployment/"${{ env.HELM_RELEASE }}" --timeout=10s || true
+
+      - name: Wait for Deployment
+        run: |
+          echo "======================================"
+          echo "Waiting for Kubernetes Rollout"
+          echo "======================================"
+          kubectl rollout status deployment/"${{ env.HELM_RELEASE }}" --timeout=300s
+
+      - name: Verify Pods
+        run: |
+          echo "======================================"
+          echo "Pods Status"
+          echo "======================================"
+          kubectl get pods -o wide
+
+      - name: Verify Services
+        run: |
+          echo "======================================"
+          echo "Services Status"
+          echo "======================================"
+          kubectl get svc
+
+      - name: Verify Deployments
+        run: |
+          echo "======================================"
+          echo "Deployment Status"
+          echo "======================================"
+          kubectl get deployments
+
+      - name: Describe Deployment
+        run: |
+          echo "======================================"
+          echo "Deployment Description"
+          echo "======================================"
+          kubectl describe deployment "${{ env.HELM_RELEASE }}"
+
+      # ======================================================
+      # FAILURE DIAGNOSTICS
+      # ======================================================
+      - name: DEBUG - Kubernetes Pods
+        if: failure()
+        run: |
+          kubectl get pods -o wide
+
+      - name: DEBUG - ReplicaSets
+        if: failure()
+        run: |
+          kubectl get replicasets -o wide
+
+      - name: DEBUG - Deployment
+        if: failure()
+        run: |
+          kubectl describe deployment "${{ env.HELM_RELEASE }}"
+
+      - name: DEBUG - Describe Pods
+        if: failure()
+        run: |
+          kubectl describe pods -l app="${{ env.HELM_RELEASE }}"
+
+      - name: DEBUG - Kubernetes Events
+        if: failure()
+        run: |
+          kubectl get events --sort-by=.lastTimestamp
+
+      - name: DEBUG - Application Logs
+        if: failure()
+        run: |
+          kubectl logs -l app="${{ env.HELM_RELEASE }}" \
+            --all-containers=true --tail=200 --prefix=true || true
+
+      - name: DEBUG - Previous Container Logs
+        if: failure()
+        run: |
+          for POD in $(kubectl get pods -l app="${{ env.HELM_RELEASE }}" \
+            -o jsonpath='{.items[*].metadata.name}'); do
+            echo "=== Pod: $POD ==="
+            kubectl logs "$POD" --previous --all-containers=true --tail=200 || true
+          done
+
+      - name: DEBUG - Final Kubernetes State
+        if: failure()
+        run: |
+          kubectl get all -l app="${{ env.HELM_RELEASE }}"
+          echo ""
+          kubectl get deployment "${{ env.HELM_RELEASE }}" -o yaml
+
+      # ======================================================
+      # SUCCESS SUMMARY
+      # ======================================================
+      - name: Final Kubernetes Verification
+        if: success()
+        run: |
+          echo "======================================"
+          echo "FINAL KUBERNETES VERIFICATION"
+          echo "======================================"
+          echo "Cluster: ${{ env.KIND_CLUSTER }}"
+          echo "Context: $(kubectl config current-context)"
+          echo ""
+          kubectl get nodes
+          echo ""
+          kubectl get pods
+          echo ""
+          kubectl get svc
+          echo ""
+          kubectl get deployments
+
+      - name: Pipeline Completed Successfully
+        if: success()
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+          echo "======================================"
+          echo "MLOps Pipeline Completed Successfully"
+          echo "======================================"
+          echo "Docker Image: ${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
+          echo "Kind Cluster: ${{ env.KIND_CLUSTER }}"
+          echo "Helm Release: ${{ env.HELM_RELEASE }}"
+          echo "Deployment:   ${{ env.HELM_RELEASE }}"
+          echo "Rollout:      SUCCESS"
