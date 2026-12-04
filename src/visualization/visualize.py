@@ -86,33 +86,137 @@ class CorrelationHeatmap(BasePlot):
         ax.set_title("Correlation Heatmap")
         return ax
 
+    # ============================================================
+# LOAN DATA VISUALIZER
+# ============================================================
 
-# ============================================================
-# 🟣 ENCAPSULATION + 🟡 COMPOSITION: the class pipeline.py imports
-# ============================================================
 class LoanDataVisualizer:
-    def __init__(self, df):
-        self._df = df.copy()                  # private copy of the data
 
-        # Composition: the visualizer HAS these five plot objects.
-        self._count = CountPlot()
-        self._hist = HistPlot()
-        self._box = BoxPlot()
-        self._relationship = RelationshipPlot()
-        self._heatmap = CorrelationHeatmap()
+    def __init__(self, df=None, artifact_manager=None):
 
-    # 🔴 Same style for every plot; each call is delegated to a plot object.
+        # 🟣 Encapsulation
+        # Keep the DataFrame and artifact manager as internal attributes.
+        self.__df = df.copy() if df is not None else None
+        self.__artifact_manager = artifact_manager
+
+        # 🟡 Composition
+        # LoanDataVisualizer contains instances of the plotting classes.
+        self.__count = CountPlot()
+        self.__hist = HistPlot()
+        self.__box = BoxPlot()
+        self.__relationship = RelationshipPlot()
+        self.__heatmap = CorrelationHeatmap()
+
     def count_plot(self, column, ax=None):
-        return self._count.draw(self._df, column, ax=ax)
+        return self.__count.draw(self.__df, column, ax=ax)
 
     def hist_plot(self, column, ax=None):
-        return self._hist.draw(self._df, column, ax=ax)
+        return self.__hist.draw(self.__df, column, ax=ax)
 
     def box_plot(self, column, ax=None):
-        return self._box.draw(self._df, column, ax=ax)
+        return self.__box.draw(self.__df, column, ax=ax)
 
     def relationship_plot(self, feature, target, ax=None):
-        return self._relationship.draw(self._df, feature, target, ax=ax)
+        return self.__relationship.draw(
+            self.__df, feature, target, ax=ax
+        )
 
     def correlation_heatmap(self, ax=None):
-        return self._heatmap.draw(self._df, ax=ax)
+        return self.__heatmap.draw(self.__df, ax=ax)
+
+    def create_plots(self, data=None, target_col=None):
+
+        # Work on a copy instead of changing the original DataFrame.
+        self.__df = data.copy() if data is not None else self.__df
+
+        if self.__df is None:
+            raise ValueError("No DataFrame was provided.")
+
+        saved_plots = []
+
+        # Identify categorical and numerical columns.
+        categorical_columns = self.__df.select_dtypes(
+            include=["object", "category"]
+        ).columns.tolist()
+
+        numerical_columns = self.__df.select_dtypes(
+            include="number"
+        ).columns.tolist()
+
+        # Create count plots for categorical columns.
+        for column in categorical_columns:
+            if column != target_col:
+                ax = self.count_plot(column)
+                figure = ax.figure
+
+                if self.__artifact_manager:
+                    path = self.__artifact_manager.save_plot(
+                        figure,
+                        f"{column.lower()}_count_plot.png"
+                    )
+                    saved_plots.append(path)
+                else:
+                    plt.close(figure)
+
+        # Create histograms and box plots for numerical columns.
+        for column in numerical_columns:
+            ax = self.hist_plot(column)
+            figure = ax.figure
+
+            if self.__artifact_manager:
+                path = self.__artifact_manager.save_plot(
+                    figure,
+                    f"{column.lower()}_hist_plot.png"
+                )
+                saved_plots.append(path)
+            else:
+                plt.close(figure)
+
+            ax = self.box_plot(column)
+            figure = ax.figure
+
+            if self.__artifact_manager:
+                path = self.__artifact_manager.save_plot(
+                    figure,
+                    f"{column.lower()}_box_plot.png"
+                )
+                saved_plots.append(path)
+            else:
+                plt.close(figure)
+
+        # Compare each feature against the target column.
+        if target_col and target_col in self.__df.columns:
+
+            feature_columns = [
+                column for column in self.__df.columns
+                if column != target_col
+            ]
+
+            for feature in feature_columns:
+                ax = self.relationship_plot(feature, target_col)
+                figure = ax.figure
+
+                if self.__artifact_manager:
+                    path = self.__artifact_manager.save_plot(
+                        figure,
+                        f"{feature.lower()}_vs_{target_col.lower()}.png"
+                    )
+                    saved_plots.append(path)
+                else:
+                    plt.close(figure)
+
+        # Create correlation heatmap.
+        if numerical_columns:
+            ax = self.correlation_heatmap()
+            figure = ax.figure
+
+            if self.__artifact_manager:
+                path = self.__artifact_manager.save_plot(
+                    figure,
+                    "correlation_heatmap.png"
+                )
+                saved_plots.append(path)
+            else:
+                plt.close(figure)
+
+        return saved_plots

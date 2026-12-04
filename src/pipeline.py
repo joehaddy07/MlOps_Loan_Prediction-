@@ -99,7 +99,7 @@ class LoanPipeline(BasePipeline):
 
         # STEP 3: PREPROCESS THE DATA.
         X_train, X_test, y_train, y_test = (
-            self.__preprocessor.fit_transform(data)
+            self.__preprocessor.split_data(data)
         )
 
         # STEP 4: SAVE THE FITTED PREPROCESSOR.
