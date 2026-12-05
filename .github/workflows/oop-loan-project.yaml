@@ -159,26 +159,29 @@ jobs:
           echo "Building image: $IMAGE"
           docker build -t "$IMAGE" -f app/Dockerfile .
 
-      # ============================================================
-      # INSTALL TRIVY
+# ============================================================
+      # INSTALL TRIVY (SKIP IF ALREADY INSTALLED ON RUNNER)
       # ============================================================
       - name: Install Trivy
         run: |
-          sudo apt-get update
-          sudo apt-get install -y wget apt-transport-https gnupg
+          if ! command -v trivy >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y wget apt-transport-https gnupg
 
-          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
-            | sudo gpg --dearmor -o /usr/share/keyrings/trivy.gpg
+            wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
+              | gpg --dearmor --yes | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
 
-          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" \
-            | sudo tee /etc/apt/sources.list.d/trivy.list
+            echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" \
+              | sudo tee /etc/apt/sources.list.d/trivy.list > /dev/null
 
-          sudo apt-get update
-          sudo apt-get install -y trivy
-
+            sudo apt-get update
+            sudo apt-get install -y trivy
+          fi
           trivy --version
 
-
+      # ============================================================
+      # SCAN IMAGE WITH TRIVY
+      # ============================================================
       - name: Scan Image with Trivy
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -186,6 +189,15 @@ jobs:
           CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
           IMAGE="${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
           trivy image --severity HIGH,CRITICAL --exit-code 0 "$IMAGE"
+
+      # ============================================================
+      # PUSH DOCKER IMAGE TO DOCKER HUB
+      # ============================================================
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Push Docker Image to Docker Hub
         env:
