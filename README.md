@@ -77,8 +77,10 @@ oop-loan-status-prediction/
 │       └── loan_predictions.csv
 │
 ├── app/
+│   │
 │   ├── app.py
-│   └── requirements.txt
+│   ├── requirements.txt
+│   └── Dockerfile
 │
 ├── helm/
 │   └── loan-status/
@@ -90,9 +92,9 @@ oop-loan-status-prediction/
 │
 ├── requirements.txt
 ├── requirements-dev.txt
-├── Dockerfile
+├
 ├── Makefile
 ├── README.md
 └── .gitignore
 
-This is my file structure diagram.
+This is my file structure diagram
