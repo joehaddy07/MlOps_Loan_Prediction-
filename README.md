@@ -95,4 +95,4 @@ oop-loan-status-prediction/
 ├── README.md
 └── .gitignore
 
-This is my file structure diagram
+This is my file structure diagram.
