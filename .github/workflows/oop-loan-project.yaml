@@ -164,31 +164,21 @@ jobs:
       # ============================================================
       - name: Install Trivy
         run: |
-          if ! command -v trivy >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y wget apt-transport-https gnupg
-
-            wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
-              | gpg --dearmor --yes | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
-
-            echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" \
-              | sudo tee /etc/apt/sources.list.d/trivy.list > /dev/null
-
-            sudo apt-get update
-            sudo apt-get install -y trivy
-          fi
-          trivy --version
+          echo "Installing Trivy..."
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
 
       # ============================================================
       # SCAN IMAGE WITH TRIVY
       # ============================================================
-      - name: Scan Image with Trivy
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-        run: |
-          CLEAN_USER=$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
-          IMAGE="${CLEAN_USER}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}"
-          trivy image --severity HIGH,CRITICAL --exit-code 0 "$IMAGE"
+      - name: Run Trivy Vulnerability Scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: '${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}'
+          format: 'table'
+          exit-code: '0' # Set to '1' to fail pipeline when critical CVEs are found
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'HIGH,CRITICAL'
 
       # ============================================================
       # PUSH DOCKER IMAGE TO DOCKER HUB
