@@ -162,15 +162,17 @@ jobs:
       # ============================================================
       # INSTALL TRIVY
       # ============================================================
-      - name: Install Trivy
+      - name: Install Trivy (user directory, pinned)
+        env:
+          TRIVY_VERSION: "0.77.0"
         run: |
-          echo "Installing Trivy..."
-
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-            | sudo sh -s -- -b /usr/local/bin
-
-          echo "Verifying Trivy..."
-          trivy --version
+          mkdir -p "$HOME/.local/bin"
+          if ! "$HOME/.local/bin/trivy" --version 2>/dev/null | grep -q "$TRIVY_VERSION"; then
+            curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+              | sh -s -- -b "$HOME/.local/bin" "v${TRIVY_VERSION}"
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/trivy" --version
       # ============================================================
       # SCAN IMAGE WITH TRIVY
       # ============================================================
