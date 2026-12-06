@@ -159,15 +159,18 @@ jobs:
           echo "Building image: $IMAGE"
           docker build -t "$IMAGE" -f app/Dockerfile .
 
-     # ============================================================
-     # INSTALL TRIVY
-     # ============================================================
+      # ============================================================
+      # INSTALL TRIVY
+      # ============================================================
       - name: Install Trivy
         run: |
-          echo "======================================"
-          echo "Installing Trivy"
-          echo "======================================"
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          echo "Installing Trivy..."
+
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+            | sudo sh -s -- -b /usr/local/bin
+
+          echo "Verifying Trivy..."
+          trivy --version
       # ============================================================
       # SCAN IMAGE WITH TRIVY
       # ============================================================
