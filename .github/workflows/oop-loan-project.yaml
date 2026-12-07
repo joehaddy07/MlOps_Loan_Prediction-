@@ -99,9 +99,9 @@ env:
   PYTHON_VERSION: "3.12"
   IMAGE_NAME: oop-loan-streamlit-app
   IMAGE_TAG: ${{ github.sha }}
-  # Matches app.name in ./helm/loan/values.yaml
+  # Matches app.name in ./helm/loan-prediction/values.yaml
   HELM_RELEASE: oop-loan-app
-  HELM_CHART: ./helm/loan
+  HELM_CHART: ./helm/loan-prediction
   KIND_CLUSTER: joe-cluster
 
 jobs:
