@@ -101,6 +101,7 @@ env:
   IMAGE_TAG: ${{ github.sha }}
   # Matches app.name in ./helm/loan-prediction/values.yaml
   HELM_RELEASE: oop-loan-app
+  # Matches helm/loan-prediction/Chart.yaml
   HELM_CHART: ./helm/loan-prediction
   KIND_CLUSTER: joe-cluster
 
