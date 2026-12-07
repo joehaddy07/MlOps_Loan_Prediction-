@@ -1,6 +1,9 @@
-from abc import ABC, abstractmethod
+import math
+
 import mlflow
 import mlflow.sklearn
+import math
+from numbers import Real
 
 
 # ============================================================
@@ -119,11 +122,29 @@ class MLflowTracker(BaseTracker):
     # ------------------------------------------------------------
     # Log Metrics
     # ------------------------------------------------------------
+    
+    # ------------------------------------------------------------
+    # Log Metrics
+    # ------------------------------------------------------------
+    
+    # ------------------------------------------------------------
+    # Log Metrics
+    # ------------------------------------------------------------
     def log_metrics(self, metrics: dict):
-        """Log evaluation metrics (accuracy, precision, etc.)."""
+        """Log numeric evaluation metrics to MLflow."""
+
         for name, value in metrics.items():
-            mlflow.log_metric(name, float(value))  # MLflow requires float
-        print("[INFO] Metrics logged.")
+
+            # MLflow metrics must be numeric.
+            # Skip strings, arrays, and other non-numeric values.
+            if isinstance(value, Real) and not isinstance(value, bool):
+
+                # Skip NaN and infinity.
+                if math.isfinite(float(value)):
+                    mlflow.log_metric(name, float(value))
+
+        print("[INFO] Numeric metrics logged.")
+
 
     # ------------------------------------------------------------
     # Log Model

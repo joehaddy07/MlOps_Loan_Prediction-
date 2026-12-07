@@ -12,7 +12,6 @@ OOP concepts:
 5. Composition
 """
 
-
 # ============================================================
 # IMPORTS
 # ============================================================
@@ -26,7 +25,6 @@ from src.evaluation.evaluate import ModelEvaluator
 from src.visualization.visualize import LoanDataVisualizer
 from src.artifacts.artifact_manager import ArtifactManager
 
-
 # ============================================================
 # ABSTRACTION: BASE PIPELINE
 # ============================================================
@@ -36,7 +34,6 @@ class BasePipeline(ABC):
     @abstractmethod
     def run(self):
         pass
-
 
 # ============================================================
 # LOAN PIPELINE
@@ -48,7 +45,8 @@ class LoanPipeline(BasePipeline):
         self,
         file_path="data/raw/loan_data.csv",
         target_col="Loan_Status",
-        model=None
+        model=None,
+        tracker=None
     ):
 
         # COMPOSITION: Create the required objects.
@@ -82,57 +80,85 @@ class LoanPipeline(BasePipeline):
         # Store the target column name.
         self.__target_col = target_col
 
+        # COMPOSITION: LoanPipeline contains an MLflow tracker.
+        # 🟣 ENCAPSULATION: Keep the tracker private.
+        self.__tracker = tracker
+
     # ========================================================
     # RUN COMPLETE WORKFLOW
     # ========================================================
 
     def run(self):
 
-        # STEP 1: LOAD THE RAW DATA.
-        data = self.__loader.get_data
+        # Start MLflow tracking when a tracker is supplied.
+        if self.__tracker is not None:
+            self.__tracker.start()
 
-        # STEP 2: CREATE DATA VISUALIZATIONS.
-        self.__visualizer.create_plots(
-            data,
-            self.__target_col
-        )
+        try:
 
-        # STEP 3: PREPROCESS THE DATA.
-        X_train, X_test, y_train, y_test = (
-            self.__preprocessor.split_data(data)
-        )
+            # STEP 1: LOAD THE RAW DATA.
+            data = self.__loader.get_data
 
-        # STEP 4: SAVE THE FITTED PREPROCESSOR.
-        self.__artifact_manager.save_preprocessor(
-            self.__preprocessor
-        )
+            # STEP 2: CREATE DATA VISUALIZATIONS.
+            self.__visualizer.create_plots(
+                data,
+                self.__target_col
+            )
 
-        # STEP 5: TRAIN THE MODEL.
-        self.__model.train(
-            X_train,
-            y_train
-        )
+            # STEP 3: PREPROCESS THE DATA.
+            X_train, X_test, y_train, y_test = (
+                self.__preprocessor.split_data(data)
+            )
 
-        # STEP 6: SAVE THE TRAINED MODEL.
-        self.__artifact_manager.save_model(
-            self.__model
-        )
+            # STEP 4: SAVE THE FITTED PREPROCESSOR.
+            self.__artifact_manager.save_preprocessor(
+                self.__preprocessor
+            )
 
-        # STEP 7: MAKE PREDICTIONS.
-        predictions = self.__model.predict(
-            X_test
-        )
+            # STEP 5: LOG TRAINING PARAMETERS.
+            if self.__tracker is not None:
+                self.__tracker.log_params({
+                    "model_type": self.__model.__class__.__name__,
+                    "target_column": self.__target_col,
+                    "training_rows": len(X_train),
+                    "testing_rows": len(X_test)
+                })
 
-        # STEP 8: EVALUATE THE MODEL.
-        metrics = self.__evaluator.evaluate(
-            y_test,
-            predictions
-        )
+            # STEP 6: TRAIN THE MODEL.
+            self.__model.train(
+                X_train,
+                y_train
+            )
 
-        # STEP 9: RETURN THE RESULTS.
-        return {
-            "predictions": predictions,
-            "metrics": metrics
-        }
+            # STEP 7: SAVE THE TRAINED MODEL.
+            self.__artifact_manager.save_model(
+                self.__model
+            )
 
+            # STEP 8: MAKE PREDICTIONS.
+            predictions = self.__model.predict(
+                X_test
+            )
 
+            # STEP 9: EVALUATE THE MODEL.
+            metrics = self.__evaluator.evaluate(
+                y_test,
+                predictions
+            )
+
+            # STEP 10: LOG NUMERIC METRICS TO MLFLOW.
+            if self.__tracker is not None:
+                self.__tracker.log_metrics(metrics)
+
+            # STEP 11: RETURN THE RESULTS.
+            return {
+                "predictions": predictions,
+                "metrics": metrics
+            }
+
+        finally:
+
+            # Always close the MLflow run.
+            # This also runs if an error occurs.
+            if self.__tracker is not None:
+                self.__tracker.end()
