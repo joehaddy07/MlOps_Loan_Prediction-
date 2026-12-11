@@ -11,6 +11,7 @@ image:
 container:
   name: oop-loan-container
   port: 8501
+  metricsPort: 8000          # the app serves /metrics here when monitoring is enabled
 
 service:
   type: NodePort
@@ -43,3 +44,15 @@ probes:
     port: 8501
     initialDelaySeconds: 30
     periodSeconds: 15
+
+monitoring:
+  enabled: true
+  prometheusRelease: kube-prometheus-stack   # must match the label your Prometheus selects on
+  scrapeInterval: 30s
+  dashboard:
+    enabled: true            # a ConfigMap that Grafana's sidecar loads automatically
+  alerts:
+    enabled: true
+    driftPsi: 0.25           # PSI above this for 15 minutes fires an alert
+    approvalRateMin: 0.4     # recent approval rate outside this band for 30 minutes fires an alert
+    approvalRateMax: 0.95

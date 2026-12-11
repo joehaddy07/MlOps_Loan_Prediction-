@@ -1,22 +1,26 @@
-# Use an official Python base image
 FROM python:3.12-slim
 
-# Set the working directory inside the container
 WORKDIR /app
+ENV PYTHONPATH=/app \
+    PYTHONUNBUFFERED=1
 
-# Copy only the app's requirements first (for Docker layer caching)
+# Dependencies first, for Docker layer caching.
+# Pin scikit-learn, pandas, numpy and joblib to the SAME versions used for training.
 COPY app/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Install dependencies using CPU index to force lightweight PyTorch wheels
-RUN pip install --no-cache-dir \
-    --extra-index-url https://download.pytorch.org/whl/cpu \
-    -r requirements.txt
+# The app, the project package the saved model needs to unpickle, and the trained files.
+COPY app/app.py .
+COPY src/ ./src/
+COPY artifacts/models/ ./artifacts/models/
 
-# Copy only the app directory's code into the image
-COPY app/ .
+# Fail the BUILD (not the running pod) if the saved files cannot be loaded here.
+RUN python -c "import joblib; joblib.load('artifacts/models/preprocessor.joblib'); joblib.load('artifacts/models/loan_model.joblib'); print('artifacts load ok')"
 
-# Expose Streamlit's default port
+RUN useradd --create-home appuser
+USER appuser
+
 EXPOSE 8501
-
-# Run Streamlit using python -m to guarantee PATH resolution
-CMD ["python", "-m", "streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+CMD ["python", "-m", "streamlit", "run", "app.py", \
+     "--server.port=8501", "--server.address=0.0.0.0", \
+     "--server.headless=true", "--browser.gatherUsageStats=false"]

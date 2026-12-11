@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 
-import matplotlib.pyplot as plt
+import matplotlib
+matplotlib.use("Agg")                # save images only; never open a window
+import matplotlib.pyplot as plt      # must still be imported after the line above
 import pandas as pd
 import seaborn as sns
 
