@@ -2,8 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 ENV PYTHONPATH=/app \
-    PYTHONUNBUFFERED=1 \
-    MPLBACKEND=Agg
+    PYTHONUNBUFFERED=1
 
 # Dependencies first, for Docker layer caching.
 # Pin scikit-learn, pandas, numpy and joblib to the SAME versions used for training.
@@ -18,8 +17,7 @@ COPY artifacts/models/ ./artifacts/models/
 # Fail the BUILD (not the running pod) if the saved files cannot be loaded here.
 RUN python -c "import joblib; joblib.load('artifacts/models/preprocessor.joblib'); joblib.load('artifacts/models/loan_model.joblib'); print('artifacts load ok')"
 
-RUN useradd --create-home appuser \
-    && chown -R appuser:appuser /app
+RUN useradd --create-home appuser
 USER appuser
 
 EXPOSE 8501
