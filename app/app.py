@@ -1,98 +1,256 @@
+
+"""
+Loan Status Prediction Streamlit Application
+
+Monitoring:
+    - Prometheus prediction counter
+    - Prometheus error counter
+    - Prediction latency histogram
+    - Recent approval rate gauge
+    - Feature drift monitoring (when a DriftDetector is configured)
+"""
+
 import os
 import time
 
 import joblib
 import pandas as pd
 import streamlit as st
+
 from prometheus_client import start_http_server
+from src.monitoring.metrics import PrometheusMonitor
 
-from src.monitoring.metrics import DriftDetector, NullMonitor, PrometheusMonitor
 
-# Where training saved its files. Override with the MODEL_DIR environment variable.
+# ============================================================
+# CONFIGURATION
+# ============================================================
+
 MODEL_DIR = os.getenv("MODEL_DIR", "artifacts/models")
-# The Helm chart sets METRICS_PORT when monitoring is enabled. 0 means monitoring is off.
-METRICS_PORT = int(os.getenv("METRICS_PORT", "0"))
 
-st.set_page_config(page_title="Loan Status Prediction", page_icon="🏦", layout="centered")
+st.set_page_config(
+    page_title="Loan Status Prediction",
+    page_icon="🏦",
+    layout="centered"
+)
 
 
-@st.cache_resource
-def load_artifacts():
-    """Load once per process instead of on every click."""
-    preprocessor = joblib.load(os.path.join(MODEL_DIR, "preprocessor.joblib"))
-    model = joblib.load(os.path.join(MODEL_DIR, "loan_model.joblib"))
-    return preprocessor, model
-
+# ============================================================
+# PROMETHEUS MONITORING
+# ============================================================
 
 @st.cache_resource
-def get_monitor():
-    """Created once per process. Streamlit re-runs this script on every click, and the
-    metrics server must only start once."""
-    if not METRICS_PORT:
-        return NullMonitor()
-    stats_path = os.path.join(MODEL_DIR, "reference_stats.json")
-    detector = DriftDetector.load(stats_path) if os.path.exists(stats_path) else None
+def initialize_monitor():
+    """
+    Create one Prometheus monitor and metrics server per process.
+
+    Streamlit reruns the application after user interactions.
+    cache_resource prevents starting another HTTP server
+    on every rerun.
+    """
+
+    # Create the existing monitoring class
     monitor = PrometheusMonitor(
-        outcome_labels={1: "approved", 0: "rejected"},
-        drift_detector=detector,
+        outcome_labels={
+            1: "approved",
+            0: "rejected"
+        }
     )
-    start_http_server(METRICS_PORT, registry=monitor.registry)   # serves /metrics on this port
+
+    # Read the metrics port supplied by Kubernetes
+    metrics_port = os.getenv("METRICS_PORT")
+
+    if metrics_port:
+
+        port = int(metrics_port)
+
+        # Expose the SAME registry owned by PrometheusMonitor
+        start_http_server(
+            port=port,
+            addr="0.0.0.0",
+            registry=monitor.registry
+        )
+
+        print(f"Prometheus metrics server started on port {port}")
+
     return monitor
 
 
-preprocessor, model = load_artifacts()
-monitor = get_monitor()
+# Initialize monitoring once
+monitor = initialize_monitor()
 
-st.title("🏦 Loan Status Prediction App")
-st.write("Enter applicant details below to predict whether a loan will be approved.")
 
-# ==================================================
-# USER INPUTS (values must look like the training data)
-# ==================================================
-gender = st.selectbox("Gender", ["Male", "Female"])
-married = st.selectbox("Married", ["Yes", "No"])
-education = st.selectbox("Education", ["Graduate", "Not Graduate"])
-self_employed = st.selectbox("Self Employed", ["Yes", "No"])
-dependents = st.selectbox("Dependents", ["0", "1", "2", "3+"])      # text, like the training data
-applicant_income = st.number_input("Applicant Income", min_value=0, value=5000, step=500)
-coapplicant_income = st.number_input("Coapplicant Income", min_value=0, value=0, step=500)
-loan_amount = st.number_input("Loan Amount (in thousands)", min_value=1, value=130)
-loan_term = st.number_input("Loan Amount Term (months)", min_value=1, value=360)
-credit_history = st.selectbox("Credit History", [1, 0])
-property_area = st.selectbox("Property Area", ["Urban", "Semiurban", "Rural"])
+# ============================================================
+# LOAD MODEL AND PREPROCESSOR
+# ============================================================
 
-# ==================================================
-# PREDICT
-# ==================================================
-if st.button("Predict Loan Status"):
-    applicant = pd.DataFrame({
-        "Gender": [gender],
-        "Married": [married],
-        "Dependents": [dependents],
-        "Education": [education],
-        "Self_Employed": [self_employed],
-        "ApplicantIncome": [applicant_income],
-        "CoapplicantIncome": [coapplicant_income],
-        "LoanAmount": [loan_amount],
-        "Loan_Amount_Term": [loan_term],
-        "Credit_History": [credit_history],
-        "Property_Area": [property_area],
-    })
+@st.cache_resource
+def load_artifacts():
+    """Load model artifacts once per application process."""
 
-    started = time.perf_counter()
-    try:
-        features = preprocessor.transform(applicant)       # the SAME preprocessing as training
-        prediction = model.predict(features)[0]
-    except Exception as error:
-        monitor.record_error(type(error).__name__)
-        raise
-    monitor.record_prediction(
-        prediction,
-        time.perf_counter() - started,
-        features=applicant.iloc[0].to_dict(),              # kept in memory only; just aggregates are exported
+    preprocessor = joblib.load(
+        os.path.join(MODEL_DIR, "preprocessor.joblib")
     )
 
-    if prediction == 1:
-        st.success("✅ Loan Approved")
-    else:
-        st.error("❌ Loan Rejected")
+    model = joblib.load(
+        os.path.join(MODEL_DIR, "loan_model.joblib")
+    )
+
+    return preprocessor, model
+
+
+preprocessor, model = load_artifacts()
+
+
+# ============================================================
+# STREAMLIT APPLICATION
+# ============================================================
+
+st.title("🏦 Loan Status Prediction App")
+
+st.write(
+    "Enter applicant details below to predict "
+    "whether a loan will be approved."
+)
+
+
+# ============================================================
+# USER INPUTS
+# ============================================================
+
+gender = st.selectbox(
+    "Gender",
+    ["Male", "Female"]
+)
+
+married = st.selectbox(
+    "Married",
+    ["Yes", "No"]
+)
+
+education = st.selectbox(
+    "Education",
+    ["Graduate", "Not Graduate"]
+)
+
+self_employed = st.selectbox(
+    "Self Employed",
+    ["Yes", "No"]
+)
+
+dependents = st.selectbox(
+    "Dependents",
+    ["0", "1", "2", "3+"]
+)
+
+applicant_income = st.number_input(
+    "Applicant Income",
+    min_value=0,
+    value=5000,
+    step=500
+)
+
+coapplicant_income = st.number_input(
+    "Coapplicant Income",
+    min_value=0,
+    value=0,
+    step=500
+)
+
+loan_amount = st.number_input(
+    "Loan Amount (in thousands)",
+    min_value=1,
+    value=130
+)
+
+loan_term = st.number_input(
+    "Loan Amount Term (months)",
+    min_value=1,
+    value=360
+)
+
+credit_history = st.selectbox(
+    "Credit History",
+    [1, 0]
+)
+
+property_area = st.selectbox(
+    "Property Area",
+    ["Urban", "Semiurban", "Rural"]
+)
+
+
+# ============================================================
+# PREDICTION
+# ============================================================
+
+if st.button("Predict Loan Status"):
+
+    try:
+
+        # ----------------------------------------------------
+        # CREATE APPLICANT DATAFRAME
+        # ----------------------------------------------------
+
+        applicant = pd.DataFrame({
+            "Gender": [gender],
+            "Married": [married],
+            "Dependents": [dependents],
+            "Education": [education],
+            "Self_Employed": [self_employed],
+            "ApplicantIncome": [applicant_income],
+            "CoapplicantIncome": [coapplicant_income],
+            "LoanAmount": [loan_amount],
+            "Loan_Amount_Term": [loan_term],
+            "Credit_History": [credit_history],
+            "Property_Area": [property_area]
+        })
+
+        # ----------------------------------------------------
+        # MEASURE PREDICTION LATENCY
+        # ----------------------------------------------------
+
+        start_time = time.perf_counter()
+
+        # Use the SAME preprocessing as model training
+        features = preprocessor.transform(applicant)
+
+        prediction = model.predict(features)[0]
+
+        latency = time.perf_counter() - start_time
+
+        # ----------------------------------------------------
+        # RECORD PROMETHEUS METRICS
+        # ----------------------------------------------------
+
+        monitor.record_prediction(
+            prediction=prediction,
+            latency_seconds=latency,
+            features=applicant.iloc[0].to_dict()
+        )
+
+        # ----------------------------------------------------
+        # DISPLAY PREDICTION
+        # ----------------------------------------------------
+
+        if prediction == 1:
+
+            st.success("✅ Loan Approved")
+
+        else:
+
+            st.error("❌ Loan Rejected")
+
+        st.caption(
+            f"Prediction completed in {latency:.4f} seconds."
+        )
+
+    except Exception as error:
+
+        # Record the error in Prometheus
+        monitor.record_error(
+            error_type=type(error).__name__
+        )
+
+        st.error(
+            f"Prediction failed: {error}"
+        )
