@@ -47,7 +47,7 @@ probes:
 
 monitoring:
   enabled: true
-  prometheusRelease: kube-prometheus-stack   # must match the label your Prometheus selects on
+  prometheusRelease: monitoring   # must match the label your Prometheus selects on
   scrapeInterval: 30s
   dashboard:
     enabled: true            # a ConfigMap that Grafana's sidecar loads automatically
