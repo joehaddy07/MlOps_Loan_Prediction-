@@ -37,45 +37,15 @@ st.set_page_config(
 # PROMETHEUS MONITORING
 # ============================================================
 
-@st.cache_resource
-def initialize_monitor():
-    """
-    Create one Prometheus monitor and metrics server per process.
+# 🟡 Composition:
+# Reuse the shared monitor created by runtime.py.
+#
+# The launcher starts the metrics server before Streamlit.
+# get_monitor() returns the same monitor instance and registry.
+#
+# We do NOT create another PrometheusMonitor or HTTP server.
 
-    Streamlit reruns the application after user interactions.
-    cache_resource prevents starting another HTTP server
-    on every rerun.
-    """
-
-    # Create the existing monitoring class
-    monitor = PrometheusMonitor(
-        outcome_labels={
-            1: "approved",
-            0: "rejected"
-        }
-    )
-
-    # Read the metrics port supplied by Kubernetes
-    metrics_port = os.getenv("METRICS_PORT")
-
-    if metrics_port:
-
-        port = int(metrics_port)
-
-        # Expose the SAME registry owned by PrometheusMonitor
-        start_http_server(
-            port=port,
-            addr="0.0.0.0",
-            registry=monitor.registry
-        )
-
-        print(f"Prometheus metrics server started on port {port}")
-
-    return monitor
-
-
-# Initialize monitoring once
-monitor = initialize_monitor()
+monitor = get_monitor()
 
 
 # ============================================================
@@ -84,7 +54,12 @@ monitor = initialize_monitor()
 
 @st.cache_resource
 def load_artifacts():
-    """Load model artifacts once per application process."""
+    """
+    Load model artifacts once per application process.
+
+    Streamlit reruns the application after user interactions.
+    cache_resource prevents unnecessary model reloading.
+    """
 
     preprocessor = joblib.load(
         os.path.join(MODEL_DIR, "preprocessor.joblib")
@@ -97,6 +72,7 @@ def load_artifacts():
     return preprocessor, model
 
 
+# Load the trained model and preprocessor
 preprocessor, model = load_artifacts()
 
 
@@ -213,6 +189,7 @@ if st.button("Predict Loan Status"):
         # Use the SAME preprocessing as model training
         features = preprocessor.transform(applicant)
 
+        # Generate loan status prediction
         prediction = model.predict(features)[0]
 
         latency = time.perf_counter() - start_time
@@ -245,7 +222,10 @@ if st.button("Predict Loan Status"):
 
     except Exception as error:
 
-        # Record the error in Prometheus
+        # ----------------------------------------------------
+        # RECORD PREDICTION ERROR
+        # ----------------------------------------------------
+
         monitor.record_error(
             error_type=type(error).__name__
         )
@@ -253,3 +233,4 @@ if st.button("Predict Loan Status"):
         st.error(
             f"Prediction failed: {error}"
         )
+
