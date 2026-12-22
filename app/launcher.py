@@ -9,7 +9,7 @@ from pathlib import Path
 
 from streamlit.web import bootstrap
 
-from src.monitoring.runtime import start_metrics_server
+from src.monitoring.runtime import get_monitor
 
 
 # ============================================================
@@ -27,10 +27,9 @@ APP_FILE = APP_DIRECTORY / "app.py"
 
 if __name__ == "__main__":
 
-    # 1. Start Prometheus independently of browser sessions.
-    start_metrics_server()
+    # Start the shared Prometheus monitor before Streamlit.
+    get_monitor()
 
-    # 2. Start Streamlit in the same Python process.
     bootstrap.run(
         main_script_path=str(APP_FILE),
         is_hello=False,

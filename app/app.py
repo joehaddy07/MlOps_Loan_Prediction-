@@ -17,7 +17,7 @@ import joblib
 import pandas as pd
 import streamlit as st
 
-from src.monitoring.runtime import monitor
+from src.monitoring.runtime import get_monitor
 
 
 # ============================================================
