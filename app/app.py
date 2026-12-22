@@ -17,8 +17,7 @@ import joblib
 import pandas as pd
 import streamlit as st
 
-from prometheus_client import start_http_server
-from src.monitoring.metrics import PrometheusMonitor
+from src.monitoring.runtime import monitor
 
 
 # ============================================================
